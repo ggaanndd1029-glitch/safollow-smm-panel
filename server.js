@@ -88,6 +88,17 @@ const apiV2Router = require('./routes/api_v2');
 const userRouter = require('./routes/user');
 const adminRouter = require('./routes/admin');
 
+app.get('/api/public/services', (req, res) => {
+  try {
+    const Database = require('better-sqlite3');
+    const db = new Database('safollow.db', { readonly: true });
+    const rows = db.prepare("SELECT id, category_name, name, rate, min, max, avg_time, refill FROM services WHERE status = 'active' ORDER BY id ASC").all();
+    db.close();
+    res.json({ services: rows });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to load public services' });
+  }
+});
 app.use('/auth', authRouter);
 app.use('/api/v2', apiV2Router);
 app.use('/api/v1', apiV2Router); // SMM API v1 alias

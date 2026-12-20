@@ -2,7 +2,7 @@
 
 let currentCurrency = localStorage.getItem('saf_currency') || 'USD';
 let currentTheme = localStorage.getItem('saf_theme') || 'light';
-let bdtRate = 120.0;
+let bdtRate = 1508.0;
 let servicesCache = [];
 let categoriesCache = [];
 
@@ -64,12 +64,12 @@ function updateThemeIcon(btn) {
 function initCurrencyToggle() {
   const btn = document.getElementById('currencyToggleBtn');
   if (!btn) return;
-  btn.textContent = currentCurrency === 'USD' ? '$ USD' : '৳ BDT';
+  btn.textContent = currentCurrency === 'USD' ? '$ USD' : '원 원';
 
   btn.addEventListener('click', () => {
-    currentCurrency = currentCurrency === 'USD' ? 'BDT' : 'USD';
+    currentCurrency = currentCurrency === 'USD' ? '원' : 'USD';
     localStorage.setItem('saf_currency', currentCurrency);
-    btn.textContent = currentCurrency === 'USD' ? '$ USD' : '৳ BDT';
+    btn.textContent = currentCurrency === 'USD' ? '$ USD' : '원 원';
     updateAllPrices();
   });
 }
@@ -77,8 +77,8 @@ function initCurrencyToggle() {
 // Format Price Helper
 function formatPrice(usdPrice) {
   const p = parseFloat(usdPrice);
-  if (currentCurrency === 'BDT') {
-    return `৳ ${(p * bdtRate).toFixed(2)}`;
+  if (currentCurrency === '원') {
+    return `원 ${(p * bdtRate).toFixed(2)}`;
   }
   return `$ ${p.toFixed(4)}`;
 }

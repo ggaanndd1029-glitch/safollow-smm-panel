@@ -6,6 +6,17 @@ const { forwardOrder } = require('../providerService');
 
 // All routes here require authentication
 router.use(authenticateToken);
+router.get('/profile', (req, res) => {
+  try {
+    const user = db.prepare('SELECT id, username, email, balance, spent, role, api_key, created_at FROM users WHERE id = ?').get(req.user.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ user });
+  } catch (err) {
+    console.error('Profile error:', err);
+    res.status(500).json({ error: 'Failed to fetch user profile' });
+  }
+});
+
 
 // User stats summary
 router.get('/stats', (req, res) => {

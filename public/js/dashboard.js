@@ -3,7 +3,7 @@
 let currentUser = null;
 let currentCurrency = localStorage.getItem('saf_currency') || 'USD';
 let currentTheme = localStorage.getItem('saf_theme') || 'light';
-let bdtRate = 120.0;
+let bdtRate = 1508.0;
 let userCategories = [];
 let userServices = [];
 let activeTicketId = null;
@@ -52,7 +52,7 @@ async function checkAuth() {
 function updateUserBalanceDisplay(balance) {
   const b = parseFloat(balance) || 0;
   document.getElementById('userBalanceDisplay').textContent = `$ ${b.toFixed(4)}`;
-  document.getElementById('userBalanceBdtDisplay').textContent = `(৳ ${(b * bdtRate).toFixed(2)})`;
+  document.getElementById('userBalanceBdtDisplay').textContent = `(원 ${(b * bdtRate).toFixed(2)})`;
 }
 
 // Navigation & View Switching
@@ -176,8 +176,8 @@ async function loadInitialData() {
 // Format Price
 function formatPrice(usdPrice) {
   const p = parseFloat(usdPrice);
-  if (currentCurrency === 'BDT') {
-    return `৳ ${(p * bdtRate).toFixed(2)}`;
+  if (currentCurrency === '원') {
+    return `원 ${(p * bdtRate).toFixed(2)}`;
   }
   return `$ ${p.toFixed(4)}`;
 }
@@ -257,7 +257,7 @@ function resetNewOrderInfo() {
   document.getElementById('infoServiceRefill').innerHTML = '<span class="badge-norefill">No Refill</span>';
   document.getElementById('infoServiceDesc').textContent = 'Select a service to view requirements.';
   document.getElementById('orderCostDisplay').textContent = '$ 0.0000';
-  document.getElementById('orderCostBdtDisplay').textContent = '≈ ৳ 0.00 BDT';
+  document.getElementById('orderCostBdtDisplay').textContent = '≈ 원 0.00 원';
 }
 
 function calculateOrderCost() {
@@ -268,7 +268,7 @@ function calculateOrderCost() {
 
   if (!s) {
     document.getElementById('orderCostDisplay').textContent = '$ 0.0000';
-    document.getElementById('orderCostBdtDisplay').textContent = '≈ ৳ 0.00 BDT';
+    document.getElementById('orderCostBdtDisplay').textContent = '≈ 원 0.00 원';
     return;
   }
 
@@ -277,7 +277,7 @@ function calculateOrderCost() {
   const chargeBdt = chargeUsd * bdtRate;
 
   document.getElementById('orderCostDisplay').textContent = `$ ${chargeUsd.toFixed(4)}`;
-  document.getElementById('orderCostBdtDisplay').textContent = `≈ ৳ ${chargeBdt.toFixed(2)} BDT`;
+  document.getElementById('orderCostBdtDisplay').textContent = `≈ 원 ${chargeBdt.toFixed(2)} 원`;
 }
 
 async function placeSingleOrder() {
@@ -541,7 +541,7 @@ async function requestRefill(orderId) {
   if (!confirm(`Request free refill top-up for Order #${orderId}?`)) return;
 
   try {
-    const res = await fetch(`/user/orders/${orderId}/refill`, { method: 'POST' });
+    const res = await fetch(`/user/orders/${orderId}/refill`, { method: 'POST' , credentials: 'include'});
     const json = await res.json();
     if (res.ok) {
       alert('Refill requested successfully!');
@@ -605,7 +605,7 @@ function renderDashServices() {
       <tr>
         <td><strong>${s.id}</strong></td>
         <td><div style="font-weight:600;">${s.name}</div></td>
-        <td>$ ${s.rate.toFixed(4)}</td>
+        <td>₩${Number(s.rate||0).toLocaleString("ko-KR")}</td>
         <td>${s.min.toLocaleString()}</td>
         <td>${s.max.toLocaleString()}</td>
         <td>${s.avg_time || 'Instant'}</td>
@@ -656,12 +656,12 @@ function updatePaymentInstructions() {
         <li>Go to your bKash Mobile App or dial *247#.</li>
         <li>Choose <strong>Send Money</strong> option.</li>
         <li>Enter Personal Number: <strong style="color:var(--primary); font-size:1.05rem;">${bkashNum}</strong></li>
-        <li>Enter amount in BDT (Minimum ৳ 50 BDT).</li>
+        <li>Enter amount in 원 (Minimum 원 50 원).</li>
         <li>Complete payment and copy the <strong>TrxID</strong> (Transaction ID).</li>
         <li>Enter the amount, TrxID and your sender phone number below and submit.</li>
       </ol>
     `;
-    label.textContent = 'Amount in BDT (৳)';
+    label.textContent = 'Amount in 원 (원)';
   } else if (method === 'Nagad') {
     title.innerHTML = '<span style="color:#f7941d;">Nagad Send Money</span> Instructions';
     body.innerHTML = `
@@ -669,11 +669,11 @@ function updatePaymentInstructions() {
         <li>Open your Nagad App or dial *167#.</li>
         <li>Select <strong>Send Money</strong>.</li>
         <li>Recipient Number: <strong style="color:var(--primary); font-size:1.05rem;">${nagadNum}</strong></li>
-        <li>Enter amount in BDT and confirm PIN.</li>
+        <li>Enter amount in 원 and confirm PIN.</li>
         <li>Copy your Nagad <strong>TrxID</strong> and submit below.</li>
       </ol>
     `;
-    label.textContent = 'Amount in BDT (৳)';
+    label.textContent = 'Amount in 원 (원)';
   } else if (method === 'Rocket') {
     title.innerHTML = '<span style="color:#8b5cf6;">Rocket Send Money</span> Instructions';
     body.innerHTML = `
@@ -683,7 +683,7 @@ function updatePaymentInstructions() {
         <li>Enter amount, complete transaction, and submit your TrxID below.</li>
       </ol>
     `;
-    label.textContent = 'Amount in BDT (৳)';
+    label.textContent = 'Amount in 원 (원)';
   } else if (method === 'Binance') {
     title.innerHTML = '<span style="color:#f59e0b;">Binance Pay & Crypto (USDT)</span>';
     body.innerHTML = `
@@ -709,9 +709,9 @@ function updatePaymentInstructions() {
     const amt = parseFloat(document.getElementById('depositAmountInput').value) || 0;
     const equiv = document.getElementById('depositUsdEquivalent');
     if (method === 'Binance' || method === 'Card') {
-      equiv.textContent = `≈ ৳ ${(amt * bdtRate).toFixed(2)} BDT (Exchange Rate: $1 = ${bdtRate} BDT)`;
+      equiv.textContent = `≈ 원 ${(amt * bdtRate).toFixed(2)} 원 (Exchange Rate: $1 = ${bdtRate} 원)`;
     } else {
-      equiv.textContent = `≈ $ ${(amt / bdtRate).toFixed(2)} USD (Exchange Rate: $1 = ${bdtRate} BDT)`;
+      equiv.textContent = `≈ $ ${(amt / bdtRate).toFixed(2)} USD (Exchange Rate: $1 = ${bdtRate} 원)`;
     }
   };
 }
@@ -789,7 +789,7 @@ async function loadDepositHistory() {
           <td style="font-size:0.8rem; color:var(--text-muted);">${dateStr}</td>
           <td><strong>${p.method}</strong></td>
           <td>$ ${p.amount_usd.toFixed(2)}</td>
-          <td>৳ ${p.amount_bdt ? p.amount_bdt.toFixed(2) : '-'}</td>
+          <td>원 ${p.amount_bdt ? p.amount_bdt.toFixed(2) : '-'}</td>
           <td><code>${p.transaction_id}</code></td>
           <td>${statusBadge}</td>
         </tr>
@@ -1087,7 +1087,7 @@ async function loadAdminServices() {
           <td><strong>${s.id}</strong></td>
           <td><div style="font-weight:600; max-width:280px; overflow:hidden; text-overflow:ellipsis;">${s.name}</div></td>
           <td>${s.category_name}</td>
-          <td>$ ${s.rate.toFixed(4)}</td>
+          <td>₩${Number(s.rate||0).toLocaleString("ko-KR")}</td>
           <td>${s.min} / ${s.max}</td>
           <td>${s.refill ? 'Yes' : 'No'}</td>
           <td><span class="status-badge status-${s.status === 'active' ? 'Completed' : 'Canceled'}">${s.status}</span></td>
@@ -1205,7 +1205,7 @@ async function loadAdminPayments() {
           <td><strong>${p.username}</strong></td>
           <td>${p.method}</td>
           <td><strong>$ ${p.amount_usd.toFixed(2)}</strong></td>
-          <td>৳ ${p.amount_bdt ? p.amount_bdt.toFixed(2) : '-'}</td>
+          <td>원 ${p.amount_bdt ? p.amount_bdt.toFixed(2) : '-'}</td>
           <td><code>${p.transaction_id}</code></td>
           <td>${p.sender_number || '-'}</td>
           <td><span class="status-badge status-${p.status === 'completed' ? 'Completed' : (p.status === 'pending' ? 'Pending' : 'Canceled')}">${p.status}</span></td>
@@ -1672,19 +1672,19 @@ async function saveAdminSettings(e) {
 // Logout
 async function logoutUser() {
   await fetch('/auth/logout', { method: 'POST' });
-  window.location.href = '/';
+  window./* auth redirect guarded */;
 }
 
 // Currency Toggle in Dashboard
 function initCurrencyToggle() {
   const btn = document.getElementById('currencyToggleBtn');
   if (!btn) return;
-  btn.textContent = currentCurrency === 'USD' ? '$ USD' : '৳ BDT';
+  btn.textContent = currentCurrency === 'USD' ? '$ USD' : '원 원';
 
   btn.addEventListener('click', () => {
-    currentCurrency = currentCurrency === 'USD' ? 'BDT' : 'USD';
+    currentCurrency = currentCurrency === 'USD' ? '원' : 'USD';
     localStorage.setItem('saf_currency', currentCurrency);
-    btn.textContent = currentCurrency === 'USD' ? '$ USD' : '৳ BDT';
+    btn.textContent = currentCurrency === 'USD' ? '$ USD' : '원 원';
     if (currentUser) updateUserBalanceDisplay(currentUser.balance);
     calculateOrderCost();
   });
