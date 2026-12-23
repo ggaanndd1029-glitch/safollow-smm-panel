@@ -6,6 +6,18 @@ const crypto = require('crypto');
 const db = require('../database');
 const { JWT_SECRET } = require('../config');
 
+const isProduction = process.env.NODE_ENV === 'production';
+
+function getCookieOptions(maxAge) {
+  return {
+    httpOnly: true,
+    sameSite: isProduction ? 'none' : 'lax',
+    secure: isProduction,
+    path: '/',
+    ...(typeof maxAge === 'number' ? { maxAge } : {})
+  };
+}
+
 // Middleware to verify JWT token
 function authenticateToken(req, res, next) {
   const token = req.cookies.token || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
@@ -58,9 +70,10 @@ router.post('/register', (req, res) => {
     `).run(username, email, hash, apiKey);
 
     const user = { id: result.lastInsertRowid, username, email, role: 'user' };
+    const maxAge = 7 * 24 * 60 * 60 * 1000;
     const token = jwt.sign(user, JWT_SECRET, { expiresIn: '7d' });
 
-    res.cookie('token', token, { httpOnly: true, maxAge: 7 * 24 * 60 * 60 * 1000 });
+    res.cookie('token', token, getCookieOptions(maxAge));
     res.json({ success: true, message: 'Account registered successfully', user, token });
   } catch (err) {
     console.error('Registration error:', err);
@@ -92,9 +105,10 @@ router.post('/login', (req, res) => {
 
     const payload = { id: user.id, username: user.username, email: user.email, role: user.role };
     const expiresIn = remember_me ? '30d' : '7d';
+    const maxAge = (remember_me ? 30 : 7) * 24 * 60 * 60 * 1000;
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn });
 
-    res.cookie('token', token, { httpOnly: true, maxAge: (remember_me ? 30 : 7) * 24 * 60 * 60 * 1000 });
+    res.cookie('token', token, getCookieOptions(maxAge));
     res.json({
       success: true,
       message: 'Logged in successfully',
@@ -119,7 +133,7 @@ router.post('/login', (req, res) => {
 router.get('/me', authenticateToken, (req, res) => {
   try {
     const user = db.prepare(`
-      SELECT id, username, email, role, balance, spent, api_key, status, created_at 
+      SELECT id, username, email, role, balance, spent, api_key, status, created_at
       FROM users WHERE id = ?
     `).get(req.user.id);
 
@@ -143,7 +157,7 @@ router.post('/api-key/regenerate', authenticateToken, (req, res) => {
 
 // Logout
 router.post('/logout', (req, res) => {
-  res.clearCookie('token');
+  res.clearCookie('token', getCookieOptions());
   res.json({ success: true, message: 'Logged out successfully' });
 });
 
