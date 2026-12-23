@@ -4,6 +4,29 @@ const db = require('../database');
 const { requireAdmin } = require('./auth');
 const { callProviderApi, cleanUrl } = require('../providerService');
 
+const ALLOWED_ORDER_STATUSES = new Set([
+  'Pending',
+  'Processing',
+  'In progress',
+  'Completed',
+  'Partial',
+  'Canceled'
+]);
+
+const ALLOWED_SETTINGS_KEYS = new Set([
+  'bdt_rate',
+  'fulfillment_mode',
+  'site_name',
+  'maintenance_mode'
+]);
+
+function maskApiKey(key) {
+  const k = (key || '').trim();
+  if (!k) return '';
+  if (k.length <= 8) return '***';
+  return `${k.slice(0, 4)}***${k.slice(-4)}`;
+}
+
 // Protect all admin endpoints
 router.use(requireAdmin);
 
@@ -21,7 +44,7 @@ router.get('/stats', (req, res) => {
       total_users: totalUsers,
       total_orders: totalOrders,
       pending_orders: pendingOrders,
-      total_revenue: totalRevenue.toFixed(2),
+      total_revenue: Number(totalRevenue).toFixed(2),
       pending_payments: pendingPayments,
       open_tickets: openTickets
     });
@@ -35,9 +58,9 @@ router.get('/orders', (req, res) => {
   try {
     const { status, search, limit = 50, offset = 0 } = req.query;
     let query = `
-      SELECT o.*, u.username 
-      FROM orders o 
-      JOIN users u ON u.id = o.user_id 
+      SELECT o.*, u.username
+      FROM orders o
+      JOIN users u ON u.id = o.user_id
       WHERE 1=1
     `;
     const params = [];
@@ -52,8 +75,11 @@ router.get('/orders', (req, res) => {
       params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
     }
 
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
+    const safeOffset = Math.max(parseInt(offset, 10) || 0, 0);
+
     query += ' ORDER BY o.id DESC LIMIT ? OFFSET ?';
-    params.push(parseInt(limit), parseInt(offset));
+    params.push(safeLimit, safeOffset);
 
     const orders = db.prepare(query).all(...params);
     res.json(orders);
@@ -71,23 +97,31 @@ router.patch('/orders/:id', (req, res) => {
     const updates = [];
     const params = [];
 
-    if (status) {
+    if (status !== undefined) {
+      if (!ALLOWED_ORDER_STATUSES.has(status)) {
+        return res.status(400).json({ error: 'Invalid order status' });
+      }
       updates.push('status = ?');
       params.push(status);
     }
     if (start_count !== undefined) {
+      const parsed = parseInt(start_count, 10);
+      if (Number.isNaN(parsed) || parsed < 0) return res.status(400).json({ error: 'Invalid start_count' });
       updates.push('start_count = ?');
-      params.push(parseInt(start_count));
+      params.push(parsed);
     }
     if (remains !== undefined) {
+      const parsed = parseInt(remains, 10);
+      if (Number.isNaN(parsed) || parsed < 0) return res.status(400).json({ error: 'Invalid remains' });
       updates.push('remains = ?');
-      params.push(parseInt(remains));
+      params.push(parsed);
     }
 
     updates.push('updated_at = CURRENT_TIMESTAMP');
     params.push(orderId);
 
-    db.prepare(`UPDATE orders SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+    const info = db.prepare(`UPDATE orders SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+    if (info.changes === 0) return res.status(404).json({ error: 'Order not found' });
     res.json({ success: true, message: 'Order updated successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update order' });
@@ -97,7 +131,6 @@ router.patch('/orders/:id', (req, res) => {
 // Refund Order
 router.post('/orders/:id/refund', (req, res) => {
   const orderId = req.params.id;
-  const { reason } = req.body;
 
   try {
     const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
@@ -105,7 +138,7 @@ router.post('/orders/:id/refund', (req, res) => {
     if (order.status === 'Canceled') return res.status(400).json({ error: 'Order is already canceled/refunded' });
 
     const refundTx = db.transaction(() => {
-      db.prepare('UPDATE users SET balance = balance + ?, spent = spent - ? WHERE id = ?')
+      db.prepare('UPDATE users SET balance = balance + ?, spent = MAX(0, spent - ?) WHERE id = ?')
         .run(order.charge, order.charge, order.user_id);
 
       db.prepare("UPDATE orders SET status = 'Canceled', remains = quantity, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
@@ -113,7 +146,7 @@ router.post('/orders/:id/refund', (req, res) => {
     });
 
     refundTx();
-    res.json({ success: true, message: `Refunded $${order.charge.toFixed(4)} to user balance` });
+    res.json({ success: true, message: `Refunded $${Number(order.charge).toFixed(4)} to user balance` });
   } catch (err) {
     res.status(500).json({ error: 'Failed to process refund' });
   }
@@ -137,15 +170,15 @@ router.post('/services', (req, res) => {
 
   try {
     const result = db.prepare(`
-      INSERT INTO services 
+      INSERT INTO services
       (name, category_name, rate, min, max, desc, refill, provider_id, provider_service_id, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
     `).run(
       name,
       category_name,
       parseFloat(rate),
-      parseInt(min) || 100,
-      parseInt(max) || 10000,
+      parseInt(min, 10) || 100,
+      parseInt(max, 10) || 10000,
       desc || '',
       refill ? 1 : 0,
       provider_id || null,
@@ -161,22 +194,23 @@ router.post('/services', (req, res) => {
 router.put('/services/:id', (req, res) => {
   const { name, category_name, rate, min, max, desc, refill, status } = req.body;
   try {
-    db.prepare(`
-      UPDATE services 
+    const info = db.prepare(`
+      UPDATE services
       SET name = ?, category_name = ?, rate = ?, min = ?, max = ?, desc = ?, refill = ?, status = ?
       WHERE id = ?
     `).run(
       name,
       category_name,
       parseFloat(rate),
-      parseInt(min),
-      parseInt(max),
+      parseInt(min, 10),
+      parseInt(max, 10),
       desc || '',
       refill ? 1 : 0,
       status || 'active',
       req.params.id
     );
 
+    if (info.changes === 0) return res.status(404).json({ error: 'Service not found' });
     res.json({ success: true, message: 'Service updated successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update service' });
@@ -185,7 +219,8 @@ router.put('/services/:id', (req, res) => {
 
 router.delete('/services/:id', (req, res) => {
   try {
-    db.prepare('DELETE FROM services WHERE id = ?').run(req.params.id);
+    const info = db.prepare('DELETE FROM services WHERE id = ?').run(req.params.id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Service not found' });
     res.json({ success: true, message: 'Service deleted' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete service' });
@@ -197,7 +232,7 @@ router.post('/services/bulk-markup', (req, res) => {
   const { percentage, category } = req.body;
   const pct = parseFloat(percentage);
 
-  if (isNaN(pct)) return res.status(400).json({ error: 'Valid percentage is required' });
+  if (Number.isNaN(pct)) return res.status(400).json({ error: 'Valid percentage is required' });
 
   try {
     const factor = 1 + (pct / 100);
@@ -217,7 +252,7 @@ router.post('/services/bulk-markup', (req, res) => {
 router.get('/users', (req, res) => {
   try {
     const users = db.prepare(`
-      SELECT id, username, email, role, balance, spent, api_key, status, created_at 
+      SELECT id, username, email, role, balance, spent, api_key, status, created_at
       FROM users ORDER BY id DESC
     `).all();
     res.json(users);
@@ -229,7 +264,7 @@ router.get('/users', (req, res) => {
 router.patch('/users/:id/balance', (req, res) => {
   const { amount, action } = req.body;
   const amt = parseFloat(amount);
-  if (isNaN(amt) || amt <= 0) return res.status(400).json({ error: 'Valid amount required' });
+  if (Number.isNaN(amt) || amt <= 0) return res.status(400).json({ error: 'Valid amount required' });
 
   try {
     if (action === 'add') {
@@ -241,6 +276,7 @@ router.patch('/users/:id/balance', (req, res) => {
     }
 
     const updated = db.prepare('SELECT balance FROM users WHERE id = ?').get(req.params.id);
+    if (!updated) return res.status(404).json({ error: 'User not found' });
     res.json({ success: true, balance: updated.balance });
   } catch (err) {
     res.status(500).json({ error: 'Failed to adjust user balance' });
@@ -254,7 +290,8 @@ router.patch('/users/:id/status', (req, res) => {
   }
 
   try {
-    db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, req.params.id);
+    const info = db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, req.params.id);
+    if (info.changes === 0) return res.status(404).json({ error: 'User not found' });
     res.json({ success: true, message: `User status changed to ${status}` });
   } catch (err) {
     res.status(500).json({ error: 'Failed to change user status' });
@@ -265,9 +302,9 @@ router.patch('/users/:id/status', (req, res) => {
 router.get('/payments', (req, res) => {
   try {
     const payments = db.prepare(`
-      SELECT p.*, u.username, u.email 
-      FROM payments p 
-      JOIN users u ON u.id = p.user_id 
+      SELECT p.*, u.username, u.email
+      FROM payments p
+      JOIN users u ON u.id = p.user_id
       ORDER BY p.id DESC
     `).all();
     res.json(payments);
@@ -288,7 +325,7 @@ router.post('/payments/:id/approve', (req, res) => {
     });
 
     approveTx();
-    res.json({ success: true, message: `Approved! Credited $${payment.amount_usd.toFixed(2)} to user` });
+    res.json({ success: true, message: `Approved! Credited $${Number(payment.amount_usd).toFixed(2)} to user` });
   } catch (err) {
     res.status(500).json({ error: 'Failed to approve payment' });
   }
@@ -296,7 +333,8 @@ router.post('/payments/:id/approve', (req, res) => {
 
 router.post('/payments/:id/reject', (req, res) => {
   try {
-    db.prepare("UPDATE payments SET status = 'rejected' WHERE id = ?").run(req.params.id);
+    const info = db.prepare("UPDATE payments SET status = 'rejected' WHERE id = ?").run(req.params.id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Payment not found' });
     res.json({ success: true, message: 'Payment rejected' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to reject payment' });
@@ -307,9 +345,9 @@ router.post('/payments/:id/reject', (req, res) => {
 router.get('/tickets', (req, res) => {
   try {
     const tickets = db.prepare(`
-      SELECT t.*, u.username 
-      FROM tickets t 
-      JOIN users u ON u.id = t.user_id 
+      SELECT t.*, u.username
+      FROM tickets t
+      JOIN users u ON u.id = t.user_id
       ORDER BY t.updated_at DESC
     `).all();
     res.json(tickets);
@@ -321,9 +359,9 @@ router.get('/tickets', (req, res) => {
 router.get('/tickets/:id', (req, res) => {
   try {
     const ticket = db.prepare(`
-      SELECT t.*, u.username 
-      FROM tickets t 
-      JOIN users u ON u.id = t.user_id 
+      SELECT t.*, u.username
+      FROM tickets t
+      JOIN users u ON u.id = t.user_id
       WHERE t.id = ?
     `).get(req.params.id);
 
@@ -360,23 +398,35 @@ router.post('/tickets/:id/reply', (req, res) => {
 router.patch('/tickets/:id/status', (req, res) => {
   const { status } = req.body;
   try {
-    db.prepare('UPDATE tickets SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    const info = db.prepare('UPDATE tickets SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
       .run(status, req.params.id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Ticket not found' });
     res.json({ success: true, message: 'Ticket status updated' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update ticket status' });
   }
 });
 
-// Providers Management
+// Providers Management (API key masked on list)
 router.get('/providers', (req, res) => {
   try {
     const providers = db.prepare(`
-      SELECT p.*, 
+      SELECT p.id, p.name, p.api_url, p.api_key, p.balance, p.currency, p.status, p.created_at,
         (SELECT count(*) FROM services s WHERE s.provider_id = p.id) as linked_services
-      FROM providers p 
+      FROM providers p
       ORDER BY p.id
-    `).all();
+    `).all().map((p) => ({
+      id: p.id,
+      name: p.name,
+      api_url: p.api_url,
+      balance: p.balance,
+      currency: p.currency,
+      status: p.status,
+      created_at: p.created_at,
+      linked_services: p.linked_services,
+      has_api_key: Boolean(p.api_key && p.api_key.trim().length > 0),
+      masked_key: maskApiKey(p.api_key)
+    }));
     res.json(providers);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch providers' });
@@ -402,7 +452,7 @@ router.post('/providers', (req, res) => {
 });
 
 router.put('/providers/:id', (req, res) => {
-  let { name, api_url, api_key, status } = req.body;
+  const { name, api_url, api_key, status } = req.body;
   const providerId = req.params.id;
 
   const provider = db.prepare('SELECT * FROM providers WHERE id = ?').get(providerId);
@@ -413,7 +463,10 @@ router.put('/providers/:id', (req, res) => {
 
   if (name) { updates.push('name = ?'); params.push(name.trim()); }
   if (api_url) { updates.push('api_url = ?'); params.push(cleanUrl(api_url)); }
-  if (api_key !== undefined) { updates.push('api_key = ?'); params.push(api_key.trim()); }
+  if (api_key !== undefined && String(api_key).trim() !== '') {
+    updates.push('api_key = ?');
+    params.push(String(api_key).trim());
+  }
   if (status) { updates.push('status = ?'); params.push(status); }
 
   if (updates.length === 0) return res.json({ success: true, message: 'No changes made' });
@@ -443,9 +496,9 @@ router.post('/providers/:id/test', async (req, res) => {
   if (!provider) return res.status(404).json({ error: 'Provider not found' });
 
   if (!provider.api_key || provider.api_key.trim().length < 5) {
-    return res.status(400).json({ 
-      success: false, 
-      error: 'API key is missing or empty. Please enter your API key from your provider account (e.g. safollow.com/account).' 
+    return res.status(400).json({
+      success: false,
+      error: 'API key is missing or empty. Please enter your API key from your provider account.'
     });
   }
 
@@ -472,10 +525,11 @@ router.post('/providers/:id/bind-all', (req, res) => {
   if (!provider) return res.status(404).json({ error: 'Provider not found' });
 
   try {
-    db.prepare('UPDATE services SET provider_id = ?, provider_service_id = id').run(provider.id);
-    res.json({ 
-      success: true, 
-      message: `Successfully linked all 1,034 services to "${provider.name}"! Real orders will now be forwarded to their API.` 
+    const info = db.prepare('UPDATE services SET provider_id = ?, provider_service_id = id').run(provider.id);
+    res.json({
+      success: true,
+      linked_count: info.changes,
+      message: `Linked ${info.changes} services to "${provider.name}".`
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to bind services to provider' });
@@ -489,7 +543,7 @@ router.get('/fulfillment-status', (req, res) => {
     const providers = db.prepare(`
       SELECT p.id, p.name, p.api_url, p.balance, p.currency, p.status,
         (SELECT count(*) FROM services s WHERE s.provider_id = p.id) as linked_services,
-        (CASE WHEN length(p.api_key) > 5 THEN 1 ELSE 0 END) as has_key
+        (CASE WHEN length(trim(coalesce(p.api_key, ''))) > 5 THEN 1 ELSE 0 END) as has_key
       FROM providers p
     `).all();
 
@@ -535,10 +589,15 @@ router.get('/settings', (req, res) => {
 
 router.post('/settings', (req, res) => {
   const settings = req.body;
+  if (!settings || typeof settings !== 'object') {
+    return res.status(400).json({ error: 'Invalid settings payload' });
+  }
+
   try {
     const updateSetting = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
     const updateTx = db.transaction((obj) => {
       for (const [k, v] of Object.entries(obj)) {
+        if (!ALLOWED_SETTINGS_KEYS.has(k)) continue;
         updateSetting.run(k, String(v));
       }
     });
@@ -558,7 +617,10 @@ const { testAccountSession } = require('../engine/instagramEngine');
 router.get('/bot-accounts', (req, res) => {
   try {
     const { platform = 'instagram' } = req.query;
-    const accounts = db.prepare('SELECT id, platform, username, status, total_followed, last_used_at, notes, created_at, proxy FROM bot_accounts WHERE platform = ? ORDER BY id DESC').all(platform);
+    const accounts = db.prepare(`
+      SELECT id, platform, username, status, total_followed, last_used_at, notes, created_at
+      FROM bot_accounts WHERE platform = ? ORDER BY id DESC
+    `).all(platform);
     const stats = getAccountStats();
     res.json({ accounts, stats });
   } catch (err) {
@@ -590,7 +652,7 @@ router.post('/bot-accounts', (req, res) => {
 
   try {
     const resId = db.prepare(`
-      INSERT OR REPLACE INTO bot_accounts 
+      INSERT OR REPLACE INTO bot_accounts
       (platform, username, password, session_id, csrftoken, ds_user_id, proxy, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'active')
     `).run(platform, username.trim(), password || '', session_id.trim(), csrftoken || '', ds_user_id || '', proxy || '');
@@ -617,7 +679,8 @@ router.post('/bot-accounts/:id/test', async (req, res) => {
 
 router.delete('/bot-accounts/:id', (req, res) => {
   try {
-    db.prepare('DELETE FROM bot_accounts WHERE id = ?').run(req.params.id);
+    const info = db.prepare('DELETE FROM bot_accounts WHERE id = ?').run(req.params.id);
+    if (info.changes === 0) return res.status(404).json({ error: 'Account not found' });
     res.json({ success: true, message: 'Account removed from farm' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete account' });
