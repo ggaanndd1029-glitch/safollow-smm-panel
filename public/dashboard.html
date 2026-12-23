@@ -1,178 +1,44 @@
-<!doctype html>
-<html lang="ko">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>회원 대시보드 — 팔로우미</title>
-  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
-  <style>
-    :root {
-      --sidebar-bg: #0f172a;
-      --sidebar-hover: rgba(255,255,255,.07);
-      --primary: #4f46e5;
-      --primary-hover: #4338ca;
-      --primary-soft: #eef2ff;
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --text-sub: #475569;
-      --text-muted: #64748b;
-      --success: #059669;
-      --radius: 14px;
-      --shadow: 0 1px 3px rgba(15,23,42,.06), 0 8px 24px rgba(15,23,42,.04);
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans KR', sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      display: flex;
-      min-height: 100vh;
-      -webkit-font-smoothing: antialiased;
-    }
-    .sidebar {
-      width: 248px;
-      flex-shrink: 0;
-      background: var(--sidebar-bg);
-      color: #f1f5f9;
-      padding: 24px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-      position: sticky;
-      top: 0;
-      height: 100vh;
-      overflow-y: auto;
-    }
-    .brand { padding: 4px 8px 18px; border-bottom: 1px solid rgba(255,255,255,.08); }
-    .brand-mark { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; color: #fff; }
-    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #38bdf8); box-shadow: 0 0 0 4px rgba(99,102,241,.22); }
-    .brand p { margin: 6px 0 0 20px; font-size: 12px; color: #94a3b8; }
-
-    .nav-label { font-size: 11px; font-weight: 700; color: #64748b; letter-spacing: .5px; padding: 0 10px; margin-bottom: 4px; }
-    .nav-list { display: flex; flex-direction: column; gap: 3px; }
-    .nav-item {
-      background: transparent; color: #cbd5e1; border: none; border-radius: 9px;
-      padding: 10px 12px; text-align: left; font-size: 13.5px; font-weight: 500;
-      cursor: pointer; text-decoration: none; display: block; transition: .15s ease;
-    }
-    .nav-item:hover { background: var(--sidebar-hover); color: #fff; }
-    .nav-item.active { background: var(--primary); color: #fff; font-weight: 600; box-shadow: 0 4px 12px rgba(79,70,229,.35); }
-
-    .main { flex: 1; max-width: 1280px; margin: 0 auto; padding: 28px 32px 48px; width: 100%; }
-    .topbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
-    .topbar h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.4px; }
-    .topbar p { margin: 5px 0 0; font-size: 13.5px; color: var(--text-muted); }
-
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
-    .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); }
-    .stat-label { font-size: 12px; font-weight: 700; color: var(--text-muted); }
-    .stat-val { font-size: 22px; font-weight: 800; color: var(--text); margin-top: 6px; }
-    .stat-val.accent { color: var(--primary); }
-
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; box-shadow: var(--shadow); margin-bottom: 20px; }
-    .card-title { margin: 0 0 14px; font-size: 15.5px; font-weight: 700; }
-    .btn { padding: 9px 14px; border-radius: 9px; border: 1px solid var(--border); background: #fff; color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
-    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-    .btn-primary:hover { background: var(--primary-hover); }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-    th, td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; text-align: left; }
-    th { font-size: 12px; color: var(--text-muted); background: #f8fafc; }
-
-    @media (max-width: 980px) {
-      body { flex-direction: column; }
-      .sidebar { width: 100%; height: auto; position: static; }
-      .main { padding: 20px 16px 40px; }
-    }
-  </style>
-</head>
-<body>
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-mark"><span class="brand-dot"></span>팔로우미</div>
-      <p>회원 관리 대시보드</p>
-    </div>
-    <div>
-      <div class="nav-label">메뉴</div>
-      <nav class="nav-list">
-        <a class="nav-item" href="/">신규 주문</a>
-        <a class="nav-item active" href="/dashboard.html#overview">대시보드</a>
-        <a class="nav-item" href="/dashboard.html#orders">주문 내역</a>
-        <a class="nav-item" href="/dashboard.html#deposit">잔액 충전</a>
-        <a class="nav-item" href="/dashboard.html#payments">포인트 내역</a>
-        <a class="nav-item" href="/dashboard.html#tickets">1:1 문의</a>
-        <a class="nav-item" href="/services.html">전체 서비스표</a>
-      </nav>
-    </div>
-    <button class="btn" style="margin-top:auto;" onclick="fetch('/auth/logout',{method:'POST',credentials:'include'}).catch(()=>{}).finally(()=>{localStorage.removeItem('token');localStorage.removeItem('authToken');location.replace('/');});">로그아웃</button>
-  </aside>
-
-  <main class="main">
-    <div class="topbar">
-      <div>
-        <h2>회원 대시보드</h2>
-        <p id="welcomeText">계정 정보를 불러오는 중입니다...</p>
-      </div>
-      <a class="btn btn-primary" style="text-decoration:none;" href="/">새 주문 접수</a>
-    </div>
-
-    <section class="stats">
-      <div class="stat-card"><div class="stat-label">보유 잔액</div><div class="stat-val accent" id="balVal">₩0</div></div>
-      <div class="stat-card"><div class="stat-label">총 주문 수</div><div class="stat-val" id="orderCountVal">0</div></div>
-      <div class="stat-card"><div class="stat-label">회원 등급</div><div class="stat-val" id="roleVal">일반</div></div>
-    </section>
-
-    <section class="card" id="ordersSection">
-      <h3 class="card-title">최근 주문 내역</h3>
-      <div id="dashboardRoot">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>주문번호</th><th>서비스</th><th>수량</th><th>결제금액</th><th>상태</th></tr>
-            </thead>
-            <tbody id="ordersBody">
-              <tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px;">불러오는 중...</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  </main>
 <script src="/js/dashboard.js"></script>
-  <script>
-    (async () => {
-      const token = localStorage.getItem('token') || localStorage.getItem('authToken') || '';
-      if (!token) { location.href = '/'; return; }
-      const krw = v => '₩' + Math.round(Number(v || 0)).toLocaleString('ko-KR');
-      try {
-        const r = await fetch('/user/profile', { headers: { Authorization: 'Bearer ' + token } });
-        if (!r.ok) { location.href = '/'; return; }
-        const d = await r.json();
-        const u = d.user || d || {};
-        document.getElementById('welcomeText').textContent = (u.username || '회원') + '님, 환영합니다.';
-        document.getElementById('balVal').textContent = krw(u.balance);
-        document.getElementById('roleVal').textContent = u.role || '일반';
-      } catch {}
-      try {
-        const r = await fetch('/user/orders', { headers: { Authorization: 'Bearer ' + token } });
-        if (r.ok) {
-          const d = await r.json();
-          const list = Array.isArray(d) ? d : (d.orders || []);
-          document.getElementById('orderCountVal').textContent = list.length.toLocaleString();
-          const body = document.getElementById('ordersBody');
-          if (list.length) {
-            body.innerHTML = list.slice(0, 20).map(o =>
-              '<tr><td>#' + (o.id || '') + '</td><td>' + (o.service_name || o.service_id || '') + '</td><td>' + Number(o.quantity || 0).toLocaleString() + '</td><td>' + krw(o.charge ?? o.price) + '</td><td>' + (o.status || '-') + '</td></tr>'
-            ).join('');
-          } else {
-            body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px;">주문 내역이 없습니다.</td></tr>';
-          }
+<script>
+  (async () => {
+    const token = localStorage.getItem('token') || localStorage.getItem('authToken') || '';
+    const headers = token ? { Authorization: 'Bearer ' + token } : {};
+    const krw = v => '₩' + Math.round(Number(v || 0)).toLocaleString('ko-KR');
+
+    try {
+      const r = await fetch('/user/profile', { headers, credentials: 'include' });
+      if (!r.ok) return;
+      const d = await r.json();
+      const u = d.user || d || {};
+      const welcome = document.getElementById('welcomeText');
+      const bal = document.getElementById('balVal');
+      const role = document.getElementById('roleVal');
+      if (welcome) welcome.textContent = (u.username || '회원') + '님, 환영합니다.';
+      if (bal) bal.textContent = krw(u.balance);
+      if (role) role.textContent = u.role || '일반';
+    } catch (e) {
+      console.warn('Profile sync skipped:', e);
+    }
+
+    try {
+      const r = await fetch('/user/orders', { headers, credentials: 'include' });
+      if (!r.ok) return;
+      const d = await r.json();
+      const list = Array.isArray(d) ? d : (d.orders || []);
+      const countEl = document.getElementById('orderCountVal');
+      const body = document.getElementById('ordersBody');
+      if (countEl) countEl.textContent = list.length.toLocaleString();
+      if (body) {
+        if (list.length) {
+          body.innerHTML = list.slice(0, 20).map(o =>
+            '<tr><td>#' + (o.id || '') + '</td><td>' + (o.service_name || o.service_id || '') + '</td><td>' + Number(o.quantity || 0).toLocaleString() + '</td><td>' + krw(o.charge ?? o.price) + '</td><td>' + (o.status || '-') + '</td></tr>'
+          ).join('');
+        } else {
+          body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px;">주문 내역이 없습니다.</td></tr>';
         }
-      } catch {}
-    })();
-  </script>
-</body>
-</html>
+      }
+    } catch (e) {
+      console.warn('Orders sync skipped:', e);
+    }
+  })();
+</script>
