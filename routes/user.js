@@ -6,6 +6,7 @@ const { forwardOrder } = require('../providerService');
 
 // All routes here require authentication
 router.use(authenticateToken);
+
 router.get('/profile', (req, res) => {
   try {
     const user = db.prepare('SELECT id, username, email, balance, spent, role, api_key, created_at FROM users WHERE id = ?').get(req.user.id);
@@ -17,13 +18,12 @@ router.get('/profile', (req, res) => {
   }
 });
 
-
 // User stats summary
 router.get('/stats', (req, res) => {
   try {
     const user = db.prepare('SELECT balance, spent FROM users WHERE id = ?').get(req.user.id);
     const orderStats = db.prepare(`
-      SELECT 
+      SELECT
         COUNT(*) as total_orders,
         SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending,
         SUM(CASE WHEN status = 'Processing' THEN 1 ELSE 0 END) as processing,
@@ -112,7 +112,7 @@ router.post('/orders/new', (req, res) => {
   }
 
   const qty = parseInt(quantity, 10);
-  if (isNaN(qty) || qty <= 0) {
+  if (Number.isNaN(qty) || qty <= 0) {
     return res.status(400).json({ error: 'Quantity must be a positive integer' });
   }
 
@@ -141,18 +141,18 @@ router.post('/orders/new', (req, res) => {
       db.prepare('UPDATE users SET balance = balance - ?, spent = spent + ? WHERE id = ?')
         .run(charge, charge, user.id);
 
-      const res = db.prepare(`
-        INSERT INTO orders 
+      const resOrder = db.prepare(`
+        INSERT INTO orders
         (user_id, service_id, service_name, category_name, link, quantity, charge, remains, status, provider_id)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)
       `).run(user.id, s.id, s.name, s.category_name, link.trim(), qty, charge, qty, assignedProviderId);
 
-      return res.lastInsertRowid;
+      const updatedUser = db.prepare('SELECT balance FROM users WHERE id = ?').get(user.id);
+      return { orderId: resOrder.lastInsertRowid, balance: updatedUser ? updatedUser.balance : 0 };
     });
 
-    const orderId = placeTx();
+    const { orderId, balance: remainingBalance } = placeTx();
 
-    // Async forward if linked to provider
     if (assignedProviderId) {
       forwardOrder(orderId, assignedProviderId, assignedProvSvcId, link.trim(), qty).catch(err => {
         console.error('Async provider forward error:', err);
@@ -164,7 +164,7 @@ router.post('/orders/new', (req, res) => {
       message: 'Order placed successfully',
       order_id: orderId,
       charge: charge.toFixed(4),
-      remaining_balance: (user.balance - charge).toFixed(4)
+      remaining_balance: Number(remainingBalance).toFixed(4)
     });
   } catch (err) {
     console.error('Order creation error:', err);
@@ -197,7 +197,7 @@ router.post('/orders/mass', (req, res) => {
     const serviceId = parseInt(sidStr, 10);
     const qty = parseInt(qtyStr, 10);
 
-    if (isNaN(serviceId) || !link || isNaN(qty) || qty <= 0) {
+    if (Number.isNaN(serviceId) || !link || Number.isNaN(qty) || qty <= 0) {
       results.push({ line, error: 'Invalid service ID or quantity' });
       continue;
     }
@@ -224,13 +224,13 @@ router.post('/orders/mass', (req, res) => {
         db.prepare('UPDATE users SET balance = balance - ?, spent = spent + ? WHERE id = ?')
           .run(charge, charge, user.id);
 
-        const res = db.prepare(`
-          INSERT INTO orders 
+        const resOrder = db.prepare(`
+          INSERT INTO orders
           (user_id, service_id, service_name, category_name, link, quantity, charge, remains, status, provider_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)
         `).run(user.id, s.id, s.name, s.category_name, link, qty, charge, qty, s.provider_id);
 
-        return res.lastInsertRowid;
+        return resOrder.lastInsertRowid;
       });
 
       const orderId = placeTx();
@@ -246,7 +246,7 @@ router.post('/orders/mass', (req, res) => {
     }
   }
 
-  res.json({ success: true, results, updated_balance: user.balance.toFixed(4) });
+  res.json({ success: true, results, updated_balance: Number(user.balance).toFixed(4) });
 });
 
 // Order History
@@ -254,9 +254,9 @@ router.get('/orders', (req, res) => {
   try {
     const { status, search, limit = 50, offset = 0 } = req.query;
     let query = `
-      SELECT o.*, p.name as provider_name 
-      FROM orders o 
-      LEFT JOIN providers p ON p.id = o.provider_id 
+      SELECT o.*, p.name as provider_name
+      FROM orders o
+      LEFT JOIN providers p ON p.id = o.provider_id
       WHERE o.user_id = ?
     `;
     const params = [req.user.id];
@@ -271,8 +271,11 @@ router.get('/orders', (req, res) => {
       params.push(`%${search}%`, `%${search}%`, `%${search}%`);
     }
 
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
+    const safeOffset = Math.max(parseInt(offset, 10) || 0, 0);
+
     query += ' ORDER BY o.id DESC LIMIT ? OFFSET ?';
-    params.push(parseInt(limit), parseInt(offset));
+    params.push(safeLimit, safeOffset);
 
     const orders = db.prepare(query).all(...params);
     res.json(orders);
@@ -295,7 +298,7 @@ router.post('/orders/:id/refill', (req, res) => {
   res.json({ success: true, message: 'Refill request submitted successfully' });
 });
 
-// Submit Deposit (bKash / Nagad / Rocket / Binance)
+// Submit Deposit
 router.post('/payments/deposit', (req, res) => {
   const { method, amount_bdt, amount_usd, transaction_id, sender_number, notes } = req.body;
 
@@ -309,13 +312,13 @@ router.post('/payments/deposit', (req, res) => {
   let usd = parseFloat(amount_usd);
   let bdt = parseFloat(amount_bdt);
 
-  if (isNaN(usd) && !isNaN(bdt)) {
+  if (Number.isNaN(usd) && !Number.isNaN(bdt)) {
     usd = bdt / bdtRate;
-  } else if (!isNaN(usd) && isNaN(bdt)) {
+  } else if (!Number.isNaN(usd) && Number.isNaN(bdt)) {
     bdt = usd * bdtRate;
   }
 
-  if (isNaN(usd) || usd <= 0) {
+  if (Number.isNaN(usd) || usd <= 0) {
     return res.status(400).json({ error: 'Valid amount is required' });
   }
 
@@ -326,7 +329,7 @@ router.post('/payments/deposit', (req, res) => {
     }
 
     const result = db.prepare(`
-      INSERT INTO payments 
+      INSERT INTO payments
       (user_id, method, amount_usd, amount_bdt, transaction_id, sender_number, status, notes)
       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
     `).run(
