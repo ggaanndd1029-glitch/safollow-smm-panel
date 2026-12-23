@@ -6,21 +6,31 @@ const crypto = require('crypto');
 const db = require('../database');
 const { JWT_SECRET } = require('../config');
 
-const isProduction = process.env.NODE_ENV === 'production';
-
-function getCookieOptions(maxAge) {
-  return {
-    httpOnly: true,
-    sameSite: isProduction ? 'none' : 'lax',
-    secure: isProduction,
-    path: '/',
-    ...(typeof maxAge === 'number' ? { maxAge } : {})
-  };
+function isHttpsRequest(req) {
+  if (req.secure) return true;
+  const xfProto = req.headers['x-forwarded-proto'];
+  if (typeof xfProto === 'string' && xfProto.split(',')[0].trim() === 'https') return true;
+  return false;
 }
 
-// Middleware to verify JWT token
+function getCookieOptions(req, maxAge) {
+  const opts = {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isHttpsRequest(req),
+    path: '/'
+  };
+  if (typeof maxAge === 'number') opts.maxAge = maxAge;
+  return opts;
+}
+
 function authenticateToken(req, res, next) {
-  const token = req.cookies.token || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
+  const token =
+    (req.cookies && req.cookies.token) ||
+    (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')
+      ? req.headers.authorization.split(' ')[1]
+      : null);
+
   if (!token) return res.status(401).json({ error: 'Unauthorized: No token provided' });
 
   jwt.verify(token, JWT_SECRET, (err, user) => {
@@ -30,7 +40,6 @@ function authenticateToken(req, res, next) {
   });
 }
 
-// Middleware to check Admin role
 function requireAdmin(req, res, next) {
   authenticateToken(req, res, () => {
     if (req.user && req.user.role === 'admin') {
@@ -41,17 +50,14 @@ function requireAdmin(req, res, next) {
   });
 }
 
-// Register
 router.post('/register', (req, res) => {
   const { username, email, password } = req.body;
   if (!username || !email || !password) {
     return res.status(400).json({ error: 'Username, email and password are required' });
   }
-
   if (username.length < 3 || username.length > 30) {
     return res.status(400).json({ error: 'Username must be between 3 and 30 characters' });
   }
-
   if (password.length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters' });
   }
@@ -73,7 +79,7 @@ router.post('/register', (req, res) => {
     const maxAge = 7 * 24 * 60 * 60 * 1000;
     const token = jwt.sign(user, JWT_SECRET, { expiresIn: '7d' });
 
-    res.cookie('token', token, getCookieOptions(maxAge));
+    res.cookie('token', token, getCookieOptions(req, maxAge));
     res.json({ success: true, message: 'Account registered successfully', user, token });
   } catch (err) {
     console.error('Registration error:', err);
@@ -81,7 +87,6 @@ router.post('/register', (req, res) => {
   }
 });
 
-// Login
 router.post('/login', (req, res) => {
   const { username, password, remember_me } = req.body;
   if (!username || !password) {
@@ -93,8 +98,7 @@ router.post('/login', (req, res) => {
     if (!user) {
       return res.status(401).json({ error: 'Invalid username or password' });
     }
-
-    if (user.status !== 'active') {
+    if (user.status && user.status !== 'active') {
       return res.status(403).json({ error: 'Account is suspended or deactivated' });
     }
 
@@ -108,7 +112,7 @@ router.post('/login', (req, res) => {
     const maxAge = (remember_me ? 30 : 7) * 24 * 60 * 60 * 1000;
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn });
 
-    res.cookie('token', token, getCookieOptions(maxAge));
+    res.cookie('token', token, getCookieOptions(req, maxAge));
     res.json({
       success: true,
       message: 'Logged in successfully',
@@ -129,14 +133,12 @@ router.post('/login', (req, res) => {
   }
 });
 
-// Get Current User Profile
 router.get('/me', authenticateToken, (req, res) => {
   try {
     const user = db.prepare(`
       SELECT id, username, email, role, balance, spent, api_key, status, created_at
       FROM users WHERE id = ?
     `).get(req.user.id);
-
     if (!user) return res.status(404).json({ error: 'User not found' });
     res.json({ success: true, user });
   } catch (err) {
@@ -144,7 +146,6 @@ router.get('/me', authenticateToken, (req, res) => {
   }
 });
 
-// Regenerate API Key
 router.post('/api-key/regenerate', authenticateToken, (req, res) => {
   try {
     const newApiKey = 'saf_' + crypto.randomBytes(16).toString('hex');
@@ -155,9 +156,8 @@ router.post('/api-key/regenerate', authenticateToken, (req, res) => {
   }
 });
 
-// Logout
 router.post('/logout', (req, res) => {
-  res.clearCookie('token', getCookieOptions());
+  res.clearCookie('token', getCookieOptions(req));
   res.json({ success: true, message: 'Logged out successfully' });
 });
 
